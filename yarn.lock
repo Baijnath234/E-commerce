@@ -7751,6 +7751,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"e-commerce@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "e-commerce@workspace:."
+  dependencies:
+    "@eslint/js": "npm:^9.22.0"
+    concurrently: "npm:^9.1.2"
+    eslint: "npm:^9.22.0"
+    eslint-config-prettier: "npm:^10.1.1"
+    eslint-plugin-react: "npm:^7.37.4"
+    eslint-plugin-react-hooks: "npm:^5.2.0"
+    globals: "npm:^16.0.0"
+    prettier: "npm:^3.5.3"
+    typescript: "npm:^5.7.3"
+    typescript-eslint: "npm:^8.27.0"
+  languageName: unknown
+  linkType: soft
+
 "eastasianwidth@npm:^0.2.0":
   version: 0.2.0
   resolution: "eastasianwidth@npm:0.2.0"
@@ -7766,23 +7783,6 @@ __metadata:
   checksum: 10/878e1aab8a42773320bc04c6de420bee21aebd71810e40b1799880a8a1c4594bcd6adc3d4213a0fb8147d4c3f529d8f9a618d7f59ad5a9a41b142058aceda23f
   languageName: node
   linkType: hard
-
-"ecommerce-platform@workspace:.":
-  version: 0.0.0-use.local
-  resolution: "ecommerce-platform@workspace:."
-  dependencies:
-    "@eslint/js": "npm:^9.22.0"
-    concurrently: "npm:^9.1.2"
-    eslint: "npm:^9.22.0"
-    eslint-config-prettier: "npm:^10.1.1"
-    eslint-plugin-react: "npm:^7.37.4"
-    eslint-plugin-react-hooks: "npm:^5.2.0"
-    globals: "npm:^16.0.0"
-    prettier: "npm:^3.5.3"
-    typescript: "npm:^5.7.3"
-    typescript-eslint: "npm:^8.27.0"
-  languageName: unknown
-  linkType: soft
 
 "ee-first@npm:1.1.1":
   version: 1.1.1
