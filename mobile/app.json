@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "E-commerce",
+    "slug": "e-commerce",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "backgroundColor": "#0f172a"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "io.aethercommerce.app"
+    },
+    "android": {
+      "package": "io.aethercommerce.app"
+    },
+    "plugins": ["expo-notifications"]
+  }
+}

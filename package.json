@@ -1,0 +1,52 @@
+{
+  "name": "e-commerce",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "yarn@4.9.1",
+  "description": "Production-ready e-commerce platform monorepo managed with Yarn workspaces",
+  "workspaces": [
+    "packages/*",
+    "backend",
+    "frontend",
+    "mobile",
+    "e2e"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,worker,web -c blue,magenta,green \"yarn dev:backend\" \"yarn dev:worker\" \"yarn dev:storefront\"",
+    "dev:all": "concurrently -n api,worker,web,mobile -c blue,magenta,green,cyan \"yarn dev:backend\" \"yarn dev:worker\" \"yarn dev:storefront\" \"yarn dev:mobile\"",
+    "dev:backend": "yarn workspace @ecommerce/backend start:dev",
+    "dev:worker": "yarn workspace @ecommerce/backend start:worker:dev",
+    "dev:storefront": "yarn workspace @ecommerce/frontend dev",
+    "dev:mobile": "yarn workspace @ecommerce/mobile start",
+    "dev:mobile:tunnel": "yarn workspace @ecommerce/mobile start:tunnel",
+    "docker:up": "docker compose up -d postgres redis",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f postgres redis",
+    "docker:dev": "docker compose up --build",
+    "docker:prod": "docker compose -f docker-compose.prod.yml up -d --build",
+    "migration:run": "yarn workspace @ecommerce/backend migration:run",
+    "migration:revert": "yarn workspace @ecommerce/backend migration:revert",
+    "migration:generate": "yarn workspace @ecommerce/backend migration:generate",
+    "seed": "yarn workspace @ecommerce/backend seed",
+    "build": "yarn workspace @ecommerce/shared build && yarn workspace @ecommerce/backend build && yarn workspace @ecommerce/frontend build",
+    "typecheck": "yarn workspace @ecommerce/shared typecheck && yarn workspace @ecommerce/backend typecheck && yarn workspace @ecommerce/frontend typecheck && yarn workspace @ecommerce/mobile typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "yarn workspace @ecommerce/shared test && yarn workspace @ecommerce/backend test && yarn workspace @ecommerce/frontend test && yarn workspace @ecommerce/mobile test",
+    "test:e2e": "yarn workspace @ecommerce/e2e test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.22.0",
+    "eslint-config-prettier": "^10.1.1",
+    "eslint-plugin-react": "^7.37.4",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.27.0"
+  }
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.expo/
+.env
+.env.local
+.env.*.local
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+.yarn/install-state.gz
+.DS_Store
+uploads/
