@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Heart, ShoppingBag } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, ShoppingBag } from 'lucide-react';
 import { apiClient, axiosInstance } from '@/api/client';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore } from '@/stores/cart.store';
@@ -40,6 +40,11 @@ export function ProductDetailPage() {
   });
 
   useEffect(() => {
+    setSelectedImageIdx(0);
+    setSelectedVariantId('');
+  }, [slug]);
+
+  useEffect(() => {
     if (product?.variants?.length && !selectedVariantId) {
       setSelectedVariantId(product.variants[0].id);
     }
@@ -47,6 +52,14 @@ export function ProductDetailPage() {
       document.title = product.metaTitle || `${product.name} | Aether Commerce`;
     }
   }, [product, selectedVariantId]);
+
+  const sortedImages = useMemo(() => {
+    const imgs = product?.images || [];
+    return [...imgs].sort((a, b) => {
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      return a.sortOrder - b.sortOrder;
+    });
+  }, [product?.images]);
 
   const addCartMutation = useMutation({
     mutationFn: (payload: { variantId: string; quantity: number }) =>
@@ -97,7 +110,9 @@ export function ProductDetailPage() {
         (variant.inventory?.quantityOnHand || 0) - (variant.inventory?.quantityReserved || 0),
       )
     : 0;
-  const activeImage = product.images?.[selectedImageIdx] || product.images?.[0];
+  const safeImageIdx =
+    sortedImages.length > 0 ? Math.min(selectedImageIdx, sortedImages.length - 1) : 0;
+  const activeImage = sortedImages[safeImageIdx] || sortedImages[0];
 
   const handleAdd = () => {
     if (!variant) return;
@@ -125,29 +140,65 @@ export function ProductDetailPage() {
       <div className="grid gap-10 lg:grid-cols-2">
         {/* Gallery */}
         <div className="space-y-4">
-          <div className="aspect-square overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900">
+          <div className="relative aspect-square overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900">
             {activeImage ? (
               <img
                 src={activeImage.url}
                 alt={activeImage.altText || product.name}
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain p-4"
               />
             ) : (
               <div className="flex h-full items-center justify-center text-slate-400">No image</div>
             )}
-          </div>
-          {product.images?.length > 1 && (
-            <div className="flex gap-3">
-              {product.images.map((img, idx) => (
+
+            {sortedImages.length > 1 && (
+              <>
                 <button
-                  key={img.id}
                   type="button"
+                  aria-label="Previous image"
+                  onClick={() =>
+                    setSelectedImageIdx(
+                      (prev) => (prev - 1 + sortedImages.length) % sortedImages.length,
+                    )
+                  }
+                  className="absolute left-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-sm hover:bg-white dark:bg-slate-900/90 dark:text-slate-100 cursor-pointer"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next image"
+                  onClick={() => setSelectedImageIdx((prev) => (prev + 1) % sortedImages.length)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-sm hover:bg-white dark:bg-slate-900/90 dark:text-slate-100 cursor-pointer"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+                <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-semibold text-white">
+                  {safeImageIdx + 1} / {sortedImages.length}
+                </span>
+              </>
+            )}
+          </div>
+
+          {sortedImages.length > 1 && (
+            <div className="flex flex-wrap gap-3">
+              {sortedImages.map((img, idx) => (
+                <button
+                  key={img.id || `${img.url}-${idx}`}
+                  type="button"
+                  aria-label={`View image ${idx + 1}`}
                   onClick={() => setSelectedImageIdx(idx)}
-                  className={`h-20 w-20 overflow-hidden rounded-xl border-2 ${
-                    selectedImageIdx === idx ? 'border-sky-500' : 'border-transparent'
+                  className={`h-20 w-20 overflow-hidden rounded-xl border-2 bg-slate-50 dark:bg-slate-900 transition cursor-pointer ${
+                    safeImageIdx === idx
+                      ? 'border-[#632ce5] ring-2 ring-[#632ce5]/20'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-400'
                   }`}
                 >
-                  <img src={img.url} alt="" className="h-full w-full object-cover" />
+                  <img
+                    src={img.url}
+                    alt={img.altText || product.name}
+                    className="h-full w-full object-contain p-1"
+                  />
                 </button>
               ))}
             </div>

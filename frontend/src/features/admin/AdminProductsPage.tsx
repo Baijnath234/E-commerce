@@ -1,10 +1,34 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImagePlus, Link2, Plus, Star, Trash2, Upload } from 'lucide-react';
 import { apiClient, axiosInstance } from '@/api/client';
-import type { Brand, Category, PaginatedResponse, Product } from '@/api/types';
+import type { Brand, Category, PaginatedResponse, Product, ProductImage } from '@/api/types';
 import { useToastStore } from '@/stores/toast.store';
 import { Badge, Button, ConfirmDialog, DataTable, Input, Modal, Select, Textarea } from '@/ui-kit';
+
+interface ProductImageDraft {
+  url: string;
+  altText: string;
+  isPrimary: boolean;
+  sortOrder: number;
+}
+
+function sortImages<T extends { isPrimary: boolean; sortOrder: number }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+    return a.sortOrder - b.sortOrder;
+  });
+}
+
+function toDraftImages(images?: ProductImage[]): ProductImageDraft[] {
+  const sorted = sortImages(images || []);
+  return sorted.map((img, idx) => ({
+    url: img.url,
+    altText: img.altText || '',
+    isPrimary: idx === 0 ? true : img.isPrimary,
+    sortOrder: idx,
+  }));
+}
 
 export function AdminProductsPage() {
   const [page, setPage] = useState(1);
@@ -17,6 +41,10 @@ export function AdminProductsPage() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [csvText, setCsvText] = useState('sku,name,basePrice,description\n');
 
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [uploadingImages, setUploadingImages] = useState(false);
+
   const [form, setForm] = useState({
     name: '',
     sku: '',
@@ -27,7 +55,7 @@ export function AdminProductsPage() {
     status: 'active',
     shortDescription: '',
     description: '',
-    imageUrl: '',
+    images: [] as ProductImageDraft[],
     initialStock: '25',
     isFeatured: false,
     isTrending: false,
@@ -58,6 +86,8 @@ export function AdminProductsPage() {
 
   const openCreate = () => {
     setEditingProduct(null);
+    setImageUrlInput('');
+    setImageError(null);
     setForm({
       name: '',
       sku: '',
@@ -68,7 +98,7 @@ export function AdminProductsPage() {
       status: 'active',
       shortDescription: '',
       description: '',
-      imageUrl: '',
+      images: [],
       initialStock: '25',
       isFeatured: false,
       isTrending: false,
@@ -78,6 +108,8 @@ export function AdminProductsPage() {
 
   const openEdit = (p: Product) => {
     setEditingProduct(p);
+    setImageUrlInput('');
+    setImageError(null);
     setForm({
       name: p.name,
       sku: p.sku,
@@ -88,12 +120,127 @@ export function AdminProductsPage() {
       status: p.status,
       shortDescription: p.shortDescription || '',
       description: p.description,
-      imageUrl: p.images?.[0]?.url || '',
+      images: toDraftImages(p.images),
       initialStock: '0',
       isFeatured: p.isFeatured,
       isTrending: p.isTrending,
     });
     setModalOpen(true);
+  };
+
+  const appendImageUrls = (urls: string[]) => {
+    setForm((prev) => {
+      const existingSet = new Set(prev.images.map((i) => i.url));
+      const fresh = urls.filter((u) => !existingSet.has(u));
+      if (fresh.length === 0) return prev;
+      const hasPrimary = prev.images.some((i) => i.isPrimary);
+      const next = [
+        ...prev.images,
+        ...fresh.map((url, idx) => ({
+          url,
+          altText: prev.name || '',
+          isPrimary: !hasPrimary && idx === 0,
+          sortOrder: prev.images.length + idx,
+        })),
+      ];
+      return { ...prev, images: next };
+    });
+  };
+
+  const setPrimaryImage = (targetIdx: number) => {
+    setForm((prev) => ({
+      ...prev,
+      images: prev.images.map((img, idx) => ({ ...img, isPrimary: idx === targetIdx })),
+    }));
+  };
+
+  const moveImage = (idx: number, delta: -1 | 1) => {
+    setForm((prev) => {
+      const nextIdx = idx + delta;
+      if (nextIdx < 0 || nextIdx >= prev.images.length) return prev;
+      const reordered = [...prev.images];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(nextIdx, 0, moved);
+      return {
+        ...prev,
+        images: reordered.map((img, order) => ({ ...img, sortOrder: order })),
+      };
+    });
+  };
+
+  const removeImage = (targetIdx: number) => {
+    setForm((prev) => {
+      const filtered = prev.images.filter((_, idx) => idx !== targetIdx);
+      const hasPrimary = filtered.some((img) => img.isPrimary);
+      return {
+        ...prev,
+        images: filtered.map((img, idx) => ({
+          ...img,
+          isPrimary: hasPrimary ? img.isPrimary : idx === 0,
+          sortOrder: idx,
+        })),
+      };
+    });
+  };
+
+  const updateAltText = (targetIdx: number, altText: string) => {
+    setForm((prev) => ({
+      ...prev,
+      images: prev.images.map((img, idx) => (idx === targetIdx ? { ...img, altText } : img)),
+    }));
+  };
+
+  const handleAddImageUrl = () => {
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) {
+      setImageError('Please enter an image URL.');
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(trimmed) && !trimmed.startsWith('/uploads/')) {
+      setImageError('URL must start with https://, http://, or /uploads/');
+      return;
+    }
+    if (form.images.some((img) => img.url === trimmed)) {
+      setImageError('This image URL is already added.');
+      return;
+    }
+    setImageError(null);
+    appendImageUrls([trimmed]);
+    setImageUrlInput('');
+  };
+
+  const handleFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const files = Array.from(fileList);
+    setUploadingImages(true);
+    setImageError(null);
+    try {
+      const fd = new FormData();
+      for (const file of files) {
+        fd.append('files', file);
+      }
+      const res = await axiosInstance.post<{ items: Array<{ url: string }> }>(
+        '/uploads/images',
+        fd,
+        {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        },
+      );
+      const uploadedUrls = (res.data?.items || []).map((item) => item.url).filter(Boolean);
+      appendImageUrls(uploadedUrls);
+      pushToast({
+        title: `Uploaded ${uploadedUrls.length} image${uploadedUrls.length === 1 ? '' : 's'}`,
+        variant: 'success',
+      });
+    } catch {
+      setImageError('Upload failed. Ensure valid JPG/PNG/WEBP/GIF images up to 5MB each.');
+      pushToast({ title: 'Image upload failed', variant: 'error' });
+    } finally {
+      setUploadingImages(false);
+      e.target.value = '';
+    }
   };
 
   const saveMutation = useMutation({
@@ -110,7 +257,12 @@ export function AdminProductsPage() {
         description: form.description || form.name,
         isFeatured: form.isFeatured,
         isTrending: form.isTrending,
-        images: form.imageUrl ? [{ url: form.imageUrl, isPrimary: true }] : [],
+        images: form.images.map((img, idx) => ({
+          url: img.url,
+          altText: img.altText.trim() || form.name,
+          isPrimary: img.isPrimary,
+          sortOrder: idx,
+        })),
         ...(editingProduct
           ? {}
           : {
@@ -166,18 +318,6 @@ export function AdminProductsPage() {
     },
   });
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await axiosInstance.post('/uploads/image', fd, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    setForm((prev) => ({ ...prev, imageUrl: res.data.url }));
-    pushToast({ title: 'Image uploaded', variant: 'success' });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -229,7 +369,28 @@ export function AdminProductsPage() {
             key: 'name',
             header: 'Product Name',
             sortable: true,
-            render: (p) => <span className="font-medium">{p.name}</span>,
+            render: (p) => {
+              const thumb = sortImages(p.images || [])[0]?.url;
+              return (
+                <div className="flex items-center gap-2.5">
+                  {thumb ? (
+                    <img
+                      src={thumb}
+                      alt={p.name}
+                      className="h-8 w-8 rounded-md border border-slate-200 object-cover dark:border-slate-700"
+                    />
+                  ) : null}
+                  <div>
+                    <span className="font-medium">{p.name}</span>
+                    {(p.images?.length || 0) > 1 && (
+                      <span className="ml-2 text-[11px] text-slate-400">
+                        ({p.images.length} photos)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            },
             exportValue: (p) => p.name,
           },
           {
@@ -289,7 +450,7 @@ export function AdminProductsPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingProduct ? `Edit ${editingProduct.name}` : 'Create Product'}
-        maxWidth="max-w-2xl"
+        maxWidth="max-w-3xl"
       >
         <form
           onSubmit={(e) => {
@@ -339,7 +500,7 @@ export function AdminProductsPage() {
                 </td>
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-medium">Brand & Category</td>
+                <td className="py-2.5 pr-4 font-medium">Brand &amp; Category</td>
                 <td className="py-2.5 grid grid-cols-2 gap-2">
                   <Select
                     value={form.brandId}
@@ -366,7 +527,7 @@ export function AdminProductsPage() {
                 </td>
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-medium">Status & Flags</td>
+                <td className="py-2.5 pr-4 font-medium">Status &amp; Flags</td>
                 <td className="py-2.5 flex flex-wrap items-center gap-4">
                   <Select
                     value={form.status}
@@ -408,19 +569,142 @@ export function AdminProductsPage() {
                 </tr>
               )}
               <tr>
-                <td className="py-2.5 pr-4 font-medium">Image URL / Upload</td>
-                <td className="py-2.5 space-y-2">
-                  <Input
-                    value={form.imageUrl}
-                    onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                    placeholder="https://... or upload below"
-                  />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileUpload}
-                    className="text-xs"
-                  />
+                <td className="py-2.5 pr-4 font-medium align-top">
+                  Product Images ({form.images.length})
+                </td>
+                <td className="py-2.5 space-y-3">
+                  {/* Option 1: Upload multiple files from device */}
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+                    <label
+                      htmlFor="product-images-upload"
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#632ce5] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#5120c7]"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      <span>{uploadingImages ? 'Uploading...' : 'Choose Files'}</span>
+                    </label>
+                    <input
+                      id="product-images-upload"
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={uploadingImages}
+                      onChange={handleFilesUpload}
+                      className="sr-only"
+                    />
+                    <span className="text-xs text-slate-500">
+                      Select one or more JPG, PNG, WEBP, or GIF images (max 5MB each).
+                    </span>
+                  </div>
+
+                  {/* Option 2: Add image by URL */}
+                  <div className="flex gap-2">
+                    <Input
+                      value={imageUrlInput}
+                      onChange={(e) => setImageUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddImageUrl();
+                        }
+                      }}
+                      placeholder="https://example.com/image.jpg"
+                      aria-label="Image URL"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleAddImageUrl}
+                      className="shrink-0"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      Add URL
+                    </Button>
+                  </div>
+
+                  {imageError && <p className="text-xs font-medium text-rose-500">{imageError}</p>}
+
+                  {/* Manage multi-image gallery */}
+                  {form.images.length > 0 && (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 pt-1">
+                      {form.images.map((img, idx) => (
+                        <div
+                          key={`${img.url}-${idx}`}
+                          className={`rounded-xl border p-2 space-y-2 ${
+                            img.isPrimary
+                              ? 'border-[#632ce5] bg-violet-50/40 dark:bg-violet-950/20'
+                              : 'border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <div className="relative h-24 w-full overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
+                            <img
+                              src={img.url}
+                              alt={img.altText || form.name || `Image ${idx + 1}`}
+                              className="h-full w-full object-contain p-1"
+                            />
+                            {img.isPrimary && (
+                              <span className="absolute left-1.5 top-1.5 rounded-full bg-[#632ce5] px-2 py-0.5 text-[10px] font-bold text-white">
+                                Primary
+                              </span>
+                            )}
+                          </div>
+
+                          <Input
+                            value={img.altText}
+                            onChange={(e) => updateAltText(idx, e.target.value)}
+                            placeholder="Alt text"
+                            aria-label={`Alt text for image ${idx + 1}`}
+                            className="h-7 text-xs"
+                          />
+
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveImage(idx, -1)}
+                                aria-label={`Move image ${idx + 1} left`}
+                                className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                              >
+                                <ArrowLeft className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === form.images.length - 1}
+                                onClick={() => moveImage(idx, 1)}
+                                aria-label={`Move image ${idx + 1} right`}
+                                className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                              >
+                                <ArrowRight className="h-3 w-3" />
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              {!img.isPrimary && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPrimaryImage(idx)}
+                                  aria-label={`Set image ${idx + 1} as primary`}
+                                  title="Set as primary"
+                                  className="rounded border border-slate-200 p-1 text-amber-500 hover:bg-amber-50 dark:border-slate-700 cursor-pointer"
+                                >
+                                  <Star className="h-3 w-3" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => removeImage(idx)}
+                                aria-label={`Remove image ${idx + 1}`}
+                                title="Remove image"
+                                className="rounded border border-slate-200 p-1 text-rose-500 hover:bg-rose-50 dark:border-slate-700 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </td>
               </tr>
               <tr>
@@ -438,7 +722,7 @@ export function AdminProductsPage() {
             <Button variant="outline" type="button" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" loading={saveMutation.isPending}>
+            <Button type="submit" loading={saveMutation.isPending} disabled={uploadingImages}>
               Save Product
             </Button>
           </div>

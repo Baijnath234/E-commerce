@@ -4,7 +4,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HomePage } from '@/features/storefront/HomePage';
+import { ProductDetailPage } from '@/features/storefront/ProductDetailPage';
 import { StorefrontLayout } from '@/features/storefront/StorefrontLayout';
+import { AdminProductsPage } from '@/features/admin/AdminProductsPage';
 import { AdminStorefrontPage } from '@/features/admin/AdminStorefrontPage';
 import { useAuthStore } from '@/stores/auth.store';
 import { apiClient, axiosInstance } from '@/api/client';
@@ -234,5 +236,125 @@ describe('Storefront CMS Dynamic Rendering & Admin Management', () => {
     await waitFor(() => {
       expect(patchSpy).toHaveBeenCalledWith('/notifications/read-all');
     });
+  });
+
+  it('supports uploading multiple files and adding multiple URLs in AdminProductsPage', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(axiosInstance, 'get').mockImplementation(async (url: string) => {
+      if (url === '/products/admin') {
+        return { data: { items: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } } };
+      }
+      return { data: { items: [] } };
+    });
+    vi.spyOn(apiClient.brands, '$get').mockResolvedValue({
+      items: [],
+      meta: { page: 1, limit: 100, total: 0, totalPages: 1 },
+    });
+    vi.spyOn(apiClient.categories, '$get').mockResolvedValue({
+      items: [],
+      meta: { page: 1, limit: 100, total: 0, totalPages: 1 },
+    });
+
+    const postSpy = vi.spyOn(axiosInstance, 'post').mockImplementation(async (url: string) => {
+      if (url === '/uploads/images') {
+        return {
+          data: {
+            items: [{ url: '/uploads/a.png' }, { url: '/uploads/b.png' }],
+          },
+        };
+      }
+      return { data: { id: 'prod-1' } };
+    });
+
+    renderWithQuery(<AdminProductsPage />);
+
+    await user.click(await screen.findByRole('button', { name: /New Product/i }));
+    const textboxes = screen.getAllByRole('textbox');
+    await user.type(textboxes[0], 'Studio Monitor');
+    await user.type(textboxes[1], 'SM-100');
+
+    const fileInput = document.querySelector('#product-images-upload') as HTMLInputElement;
+    const files = [
+      new File(['a'], 'a.png', { type: 'image/png' }),
+      new File(['b'], 'b.png', { type: 'image/png' }),
+    ];
+    await user.upload(fileInput, files);
+
+    await waitFor(() => {
+      expect(screen.getByText('Product Images (2)')).toBeInTheDocument();
+    });
+
+    const urlInput = screen.getByLabelText('Image URL');
+    await user.type(urlInput, 'https://cdn.example.com/studio-3.jpg');
+    await user.click(screen.getByRole('button', { name: /Add URL/i }));
+
+    expect(screen.getByText('Product Images (3)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Set image 2 as primary' }));
+    await user.click(screen.getByRole('button', { name: 'Save Product' }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        '/products',
+        expect.objectContaining({
+          images: [
+            expect.objectContaining({ url: '/uploads/a.png', isPrimary: false, sortOrder: 0 }),
+            expect.objectContaining({ url: '/uploads/b.png', isPrimary: true, sortOrder: 1 }),
+            expect.objectContaining({
+              url: 'https://cdn.example.com/studio-3.jpg',
+              isPrimary: false,
+              sortOrder: 2,
+            }),
+          ],
+        }),
+      );
+    });
+  });
+
+  it('renders sorted multi-image gallery with navigation controls in ProductDetailPage', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient.products.slug, '_slug').mockReturnValue({
+      $get: vi.fn().mockResolvedValue({
+        id: 'p-1',
+        name: 'Studio Monitor',
+        slug: 'studio-monitor',
+        sku: 'SM-100',
+        description: 'Reference studio speaker',
+        basePrice: '299.00',
+        compareAtPrice: null,
+        status: 'active',
+        isFeatured: true,
+        isTrending: false,
+        salesCount: 0,
+        ratingAvg: '4.9',
+        reviewCount: 4,
+        images: [
+          {
+            id: 'img-2',
+            url: 'https://cdn.example.com/second.jpg',
+            altText: 'Second angle',
+            sortOrder: 1,
+            isPrimary: false,
+          },
+          {
+            id: 'img-1',
+            url: 'https://cdn.example.com/primary.jpg',
+            altText: 'Primary angle',
+            sortOrder: 0,
+            isPrimary: true,
+          },
+        ],
+        variants: [],
+        relatedProducts: [],
+      }),
+    } as never);
+    vi.spyOn(axiosInstance, 'get').mockResolvedValue({ data: { items: [] } });
+
+    renderWithQuery(<ProductDetailPage />);
+
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next image' }));
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Previous image' }));
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
   });
 });

@@ -231,6 +231,30 @@ export class ProductsService {
       .replace(/^-|-$/g, '');
   }
 
+  private sortProductImages(product: Product): Product {
+    if (product.images?.length) {
+      product.images.sort((a, b) => {
+        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+        return a.sortOrder - b.sortOrder;
+      });
+    }
+    return product;
+  }
+
+  private normalizeImagesPayload(productId: string, fallbackAlt: string, images: ImageInputDto[]) {
+    const primaryIndex = Math.max(
+      0,
+      images.findIndex((img) => img.isPrimary),
+    );
+    return images.map((img, idx) => ({
+      productId,
+      url: img.url,
+      altText: img.altText ?? fallbackAlt,
+      sortOrder: img.sortOrder ?? idx,
+      isPrimary: idx === primaryIndex,
+    }));
+  }
+
   async findAll(query: ProductQueryDto, includeDraft = false) {
     const cacheKey = !includeDraft ? `catalog:products:${JSON.stringify(query)}` : null;
     if (cacheKey) {
@@ -297,6 +321,7 @@ export class ProductsService {
       .take(query.limit);
 
     const [items, total] = await qb.getManyAndCount();
+    items.forEach((p) => this.sortProductImages(p));
     const result = buildPaginatedResult(items, total, query.page, query.limit);
 
     if (cacheKey) {
@@ -337,6 +362,8 @@ export class ProductsService {
         .getMany();
     }
 
+    this.sortProductImages(product);
+    related.forEach((r) => this.sortProductImages(r));
     const response = { ...product, relatedProducts: related };
     await this.redis.setJson(cacheKey, response, 180);
     return response;
@@ -355,7 +382,7 @@ export class ProductsService {
       ],
     });
     if (!product) throw new NotFoundException('Product not found');
-    return product;
+    return this.sortProductImages(product);
   }
 
   async create(dto: CreateProductDto, actorUserId?: string) {
@@ -390,17 +417,10 @@ export class ProductsService {
       }
 
       if (dto.images?.length) {
+        const normalized = this.normalizeImagesPayload(created.id, dto.name, dto.images);
         await manager.save(
           ProductImage,
-          dto.images.map((img, idx) =>
-            manager.create(ProductImage, {
-              productId: created.id,
-              url: img.url,
-              altText: img.altText ?? dto.name,
-              sortOrder: img.sortOrder ?? idx,
-              isPrimary: img.isPrimary ?? idx === 0,
-            }),
-          ),
+          normalized.map((img) => manager.create(ProductImage, img)),
         );
       }
 
@@ -517,17 +537,10 @@ export class ProductsService {
       if (dto.images) {
         await manager.delete(ProductImage, { productId: id });
         if (dto.images.length > 0) {
+          const normalized = this.normalizeImagesPayload(id, product.name, dto.images);
           await manager.save(
             ProductImage,
-            dto.images.map((img, idx) =>
-              manager.create(ProductImage, {
-                productId: id,
-                url: img.url,
-                altText: img.altText ?? product.name,
-                sortOrder: img.sortOrder ?? idx,
-                isPrimary: img.isPrimary ?? idx === 0,
-              }),
-            ),
+            normalized.map((img) => manager.create(ProductImage, img)),
           );
         }
       }
